@@ -2,6 +2,23 @@
 # Relative paths are relative to the project folder.
 # A typo in a key name is reported as an error (check with: uv run hakemusagentti show-config).
 
+finder:
+  # Where to search. The YTJ API matches this against the city of the
+  # company's street or postal address. Later e.g. [Helsinki, Espoo, Vantaa].
+  municipalities: [Helsinki]
+  # TOL industry codes: 2 digits = a whole division, 5 digits = one exact code.
+  # Keep the quotes: unquoted 62 would be a number in YAML.
+  industry_codes: ["62", "63", "64", "65", "66", "69", "70", "72"]
+  # Searched in this order. OYJ first: public companies are large employers.
+  company_forms: [OYJ, OY]
+
+http:
+  # Sent with every request so that the server owner can see who is asking.
+  # You can add your own contact address here if you want to.
+  user_agent: "Hakemusagentti/0.1 (personal job search tool)"
+  delay_seconds: 1.0 # pause between two requests to the same service (min 0.5)
+  timeout_seconds: 30
+
 limits:
   # Hard upper limit for new applications per day.
   max_new_applications_per_day: 10

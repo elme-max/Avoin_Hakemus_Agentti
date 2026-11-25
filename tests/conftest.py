@@ -1,5 +1,6 @@
 """Shared test setup. pytest loads this file automatically."""
 
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -8,6 +9,20 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from hakemusagentti.db import init_db, make_engine
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs for every test: any real network connection fails loudly.
+
+    External APIs must be mocked in tests (project rule).
+    """
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("Tests must not use the network. Mock the API instead.")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
 
 
 @pytest.fixture(autouse=True)

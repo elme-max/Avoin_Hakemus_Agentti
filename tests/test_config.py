@@ -23,9 +23,36 @@ def test_repository_settings_file_is_valid():
     assert settings.models.classification == "claude-haiku-5-5"
 
 
+def test_repository_finder_settings_match_the_spec():
+    finder = load_settings().finder
+    assert finder.municipalities == ["Helsinki"]
+    assert finder.industry_codes == ["62", "63", "64", "65", "66", "69", "70", "72"]
+    assert set(finder.company_forms) == {"OY", "OYJ"}
+
+
 def test_empty_settings_file_uses_defaults(tmp_path):
     settings = load_settings(write(tmp_path / "settings.yaml", ""))
     assert settings.limits.max_new_applications_per_day == 10
+    assert settings.http.delay_seconds == 1.0
+
+
+def test_unquoted_industry_code_is_an_error(tmp_path):
+    # In YAML, an unquoted 62 is a number. Codes must be text ("01" keeps its zero).
+    path = write(tmp_path / "settings.yaml", "finder:\n  industry_codes: [62]\n")
+    with pytest.raises(ValidationError, match="valid string"):
+        load_settings(path)
+
+
+def test_malformed_industry_code_is_an_error(tmp_path):
+    path = write(tmp_path / "settings.yaml", 'finder:\n  industry_codes: ["6x"]\n')
+    with pytest.raises(ValidationError, match="pattern"):
+        load_settings(path)
+
+
+def test_too_short_delay_is_an_error(tmp_path):
+    path = write(tmp_path / "settings.yaml", "http:\n  delay_seconds: 0.1\n")
+    with pytest.raises(ValidationError, match="greater than or equal to 0.5"):
+        load_settings(path)
 
 
 def test_typo_in_a_key_is_an_error(tmp_path):

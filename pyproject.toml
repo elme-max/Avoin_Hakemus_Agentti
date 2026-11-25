@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Multi-agent system that prepares open job applications. Creates drafts only, never sends email."
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.28.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pyyaml>=6.0.4",

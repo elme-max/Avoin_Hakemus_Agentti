@@ -10,7 +10,7 @@ sähköpostia itse**, se luo vain luonnoksia.
 | Vaihe | Sisältö | Tila |
 |---|---|---|
 | 0 | Pohja: uv, CLI, asetukset, tietokanta, testit | valmis |
-| 1 | Etsijä (YTJ) | |
+| 1 | Etsijä (YTJ) | valmis |
 | 2 | Hakukanavan selvittäjä | |
 | 3 | Tutkija | |
 | 4 | Haastattelija ja kirjoittaja (Google Docs) | |
@@ -46,12 +46,14 @@ tehtäisiin, mutta ei kirjoita mihinkään.
 | Komento | Mitä tekee |
 |---|---|
 | `init-db` | Luo tietokantataulut. Turvallinen ajaa uudelleen, olemassa oleva data säilyy. `--dry-run` näyttää SQL:n, jonka se ajaisi. |
+| `find --limit 50` | Hakee YTJ:stä uusia aktiivisia yrityksiä asetusten suodattimilla ja tallentaa ne ilman duplikaatteja. Toimialat vuorottelevat, ja julkiset osakeyhtiöt (OYJ) tulevat ensin. Rajapinta on hidas (noin 3,5 s per pyyntö), joten 50 yritystä vie muutaman minuutin. `--dry-run` näyttää löydöt tallentamatta. |
 | `show-config` | Näyttää ladatut asetukset ja sen, mitkä salaisuudet on asetettu (ei koskaan niiden arvoja). |
 
 ## Asetukset
 
-- `config/settings.yaml`: mitä järjestelmä tekee (rajat, mallit, polut). Versionhallinnassa, ei
-  salaisuuksia. Kirjoitusvirhe avaimen nimessä antaa selvän virheen eikä ohitu hiljaa.
+- `config/settings.yaml`: mitä järjestelmä tekee: hakusuodattimet (`finder`), käytös muiden
+  palvelimia kohtaan (`http`), rajat, mallit ja polut. Versionhallinnassa, ei salaisuuksia.
+  Kirjoitusvirhe avaimen nimessä antaa selvän virheen eikä ohitu hiljaa.
 - `.env`: salaisuudet (`ANTHROPIC_API_KEY`, valinnainen `DATABASE_URL`). Ei koskaan
   versionhallintaan. Oikea ympäristömuuttuja voittaa `.env`:n arvon.
 - `config/profile.yaml`: taustasi ja tyylisäännöt. Kirjoittaja saa väittää vain sitä, mitä tässä
@@ -71,7 +73,7 @@ olevia, joten uusi sarake vaatii myöhemmin migraation.
 | Päiväraja | `limits.max_new_applications_per_day`, oletus 10 (vaihe 4). |
 | Salaisuudet vain `.env`:ssä | `.env` on `.gitignore`:ssa, ja testi varmistaa sen. Typerin virhetulosteet eivät näytä muuttujien arvoja. |
 | GDPR | Yhteyshenkilöistä vain nimi, rooli, työsähköposti ja lähde-URL. `purge-contacts` poistaa ne (vaihe 2). |
-| Kohtelias haku | robots.txt, viive pyyntöjen välillä, tunnistettava User-Agent. Ei LinkedIniä eikä Google Mapsia (vaiheet 1 ja 2). |
+| Kohtelias haku | Tunnistettava User-Agent ja vähintään 0,5 s tauko pyyntöjen välillä (vaihe 1). robots.txt, eikä LinkedIniä tai Google Mapsia (vaihe 2). |
 | Ei keksittyä kokemusta | Väitteet vain `profile.yaml`:sta tai vastauksistasi, ja koodi tarkistaa ne (vaihe 4). |
 | Virallinen hakukanava ensin | Hakemusta ei kirjoiteta ilman selvitettyä kanavaa. Sähköpostiosoitteita ei arvata (vaihe 2). |
 
@@ -86,12 +88,20 @@ src/hakemusagentti/
   config.py          asetusten ja salaisuuksien lataus (Pydantic)
   models.py          tietokantataulut (SQLAlchemy)
   db.py              tietokantayhteys ja taulujen luonti
-tests/               pytest-testit, ulkoiset API:t mockataan
-docs/LEARNINGS.md    opit vaiheittain
+  agents/
+    finder.py        etsijä: uudet yritykset YTJ:stä
+  integrations/
+    ytj.py           PRH:n YTJ-rajapinnan asiakas
+tests/               pytest-testit, ulkoiset API:t mockataan (fakes.py = vale-YTJ)
+docs/
+  LEARNINGS.md       opit vaiheittain
+  ytj-api.md         mitä YTJ-rajapinnasta saa ja mitä siitä opittiin
 ```
 
-Myöhemmin tulevat `agents/` (etsijä, kanava, tutkija, haastattelija, kirjoittaja, lähettäjä,
-vahti), `integrations/` (YTJ, LLM, Google, Graph) ja `config/prompts/`.
+Myöhemmin tulevat muut agentit (kanava, tutkija, haastattelija, kirjoittaja, lähettäjä, vahti),
+muut integraatiot (LLM, Google, Graph) ja `config/prompts/`.
+
+Yritystiedot: PRH, YTJ:n avoin data (CC BY 4.0).
 
 ## Tietomalli
 

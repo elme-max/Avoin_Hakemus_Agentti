@@ -33,6 +33,15 @@ def display_url(database_url: str) -> str:
     return make_url(database_url).render_as_string(hide_password=True)
 
 
+def is_initialized(engine: Engine) -> bool:
+    """True if all tables exist. Never creates a missing SQLite file."""
+    database = engine.url.database
+    if engine.dialect.name == "sqlite" and database and database != ":memory:":
+        if not Path(database).exists():
+            return False
+    return set(Base.metadata.tables) <= set(inspect(engine).get_table_names())
+
+
 def init_db(engine: Engine) -> tuple[list[str], list[str]]:
     """Create the missing tables. Existing tables and their data are kept.
 

@@ -2,13 +2,14 @@
 
 Two sources, on purpose:
 
-- config/settings.yaml: what the system does (limits, models, paths).
+- config/settings.yaml: what the system does (search filters, limits, models, paths).
   Version-controlled. No secrets.
 - .env file or environment variables: secrets (API keys, database password).
   Never version-controlled. A real environment variable wins over .env.
 """
 
 from pathlib import Path
+from typing import Annotated
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -27,6 +28,35 @@ class StrictModel(BaseModel):
     """Base for settings sections: an unknown key (typo) is an error, not ignored."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class FinderSettings(StrictModel):
+    """What to search for in the YTJ open data (stage 1)."""
+
+    # Matched by the YTJ API against the city of the company's address.
+    municipalities: list[str] = ["Helsinki"]
+    # TOL industry codes: 2 digits = a whole division, up to 5 digits = one exact code.
+    # Strings, not numbers: in YAML an unquoted 62 is a number, and "01" would lose its zero.
+    industry_codes: list[Annotated[str, Field(pattern=r"^\d{2,5}$")]] = [
+        "62", "63", "64", "65", "66", "69", "70", "72"
+    ]  # fmt: skip
+    # Searched in this order. OYJ first: public companies are large employers.
+    company_forms: list[str] = ["OYJ", "OY"]
+
+    @field_validator("company_forms")
+    @classmethod
+    def uppercase(cls, forms: list[str]) -> list[str]:
+        return [form.upper() for form in forms]
+
+
+class HttpSettings(StrictModel):
+    """How we behave towards other people's servers."""
+
+    # Sent with every request so that the server owner can see who is asking.
+    user_agent: str = "Hakemusagentti/0.1 (personal job search tool)"
+    # Pause between two requests to the same service. At least 0.5 s, to stay polite.
+    delay_seconds: float = Field(default=1.0, ge=0.5)
+    timeout_seconds: float = Field(default=30.0, gt=0)
 
 
 class LimitSettings(StrictModel):
@@ -60,6 +90,8 @@ class PathSettings(StrictModel):
 class Settings(StrictModel):
     """Everything in config/settings.yaml. A missing section uses its defaults."""
 
+    finder: FinderSettings = Field(default_factory=FinderSettings)
+    http: HttpSettings = Field(default_factory=HttpSettings)
     limits: LimitSettings = Field(default_factory=LimitSettings)
     models: ModelSettings = Field(default_factory=ModelSettings)
     paths: PathSettings = Field(default_factory=PathSettings)

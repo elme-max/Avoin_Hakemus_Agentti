@@ -9,9 +9,13 @@ from typing import Annotated
 import typer
 import yaml
 from pydantic import ValidationError
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from hakemusagentti import db
+from hakemusagentti.agents.finder import find_companies
 from hakemusagentti.config import DEFAULT_SETTINGS_PATH, Settings, load_secrets, load_settings
+from hakemusagentti.integrations.ytj import YtjClient, YtjCompany
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -43,6 +47,19 @@ def _settings_or_exit() -> Settings:
         raise typer.Exit(code=1) from error
 
 
+def _engine_or_exit() -> Engine:
+    engine = db.make_engine(load_secrets().database_url)
+    if not db.is_initialized(engine):
+        typer.echo("The database is not set up yet. Run first: hakemusagentti init-db", err=True)
+        raise typer.Exit(code=1)
+    return engine
+
+
+def make_ytj_client(settings: Settings) -> YtjClient:
+    """A separate function so that the tests can replace it with a mocked client."""
+    return YtjClient.create(settings.http)
+
+
 @app.command()
 def init_db(dry_run: DryRun = False) -> None:
     """Create the database tables. Safe to run again: existing data is kept."""
@@ -61,6 +78,45 @@ def init_db(dry_run: DryRun = False) -> None:
         typer.echo(f"Created tables: {', '.join(created)}")
     if already_existing:
         typer.echo(f"Already existed (kept as is): {', '.join(already_existing)}")
+
+
+@app.command()
+def find(
+    limit: Annotated[int, typer.Option(min=1, help="How many new companies to add at most.")] = 50,
+    dry_run: DryRun = False,
+) -> None:
+    """Find new companies in the YTJ open data (PRH) and save them without duplicates."""
+    settings = _settings_or_exit()
+    engine = _engine_or_exit()
+    typer.echo(f"Searching YTJ for up to {limit} new companies (a few seconds per request)...")
+
+    def show(company: YtjCompany) -> None:
+        typer.echo(
+            f"+ {company.business_id}  {company.company_form or '':<3}  "
+            f"{company.industry_code or '-':<5}  {company.name}  {company.website or ''}"
+        )
+
+    with make_ytj_client(settings) as ytj, Session(engine) as session:
+        try:
+            result = find_companies(
+                session, ytj, settings.finder, limit=limit, dry_run=dry_run, on_found=show
+            )
+        except ValueError as error:  # e.g. an industry code in settings.yaml that does not exist
+            typer.echo(f"Check finder.industry_codes in settings.yaml: {error}", err=True)
+            raise typer.Exit(code=1) from error
+        requests = ytj.request_count
+
+    verb = "Would save" if dry_run else "Saved"
+    typer.echo(
+        f"\n{verb} {len(result.new_companies)} new companies. Checked {result.checked}: "
+        f"{result.already_known} already known, {result.not_matching} inactive or not "
+        f"matching. {requests} API requests."
+    )
+    if dry_run:
+        typer.echo("Dry run: nothing was written.")
+    if result.error:
+        typer.echo(result.error, err=True)
+        raise typer.Exit(code=1)
 
 
 @app.command()
