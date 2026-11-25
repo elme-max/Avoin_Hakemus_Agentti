@@ -1,0 +1,32 @@
+# Your background and style rules. The writer may only claim things that are
+# in this file or in your answers to the interview questions (no invented experience).
+# Template: check and complete it yourself.
+
+name: Elmeri Ikonen
+degree_fi: Kauppatieteiden maisteri (Turun kauppakorkeakoulu)
+degree_en: Master of Science in Economics (Turku School of Economics)
+major: Taloustiede (makrotaloustiede, pankki- ja rahoitus)
+minors: [Matematiikka, Tietojärjestelmätiede]
+current_role: Palkanlaskennan asiantuntija, Silta Oy
+target_roles: [data / AI, riskianalyysi, taloushallinto ja rahoitus]
+strengths:
+  - Pro gradu vakuutusyhtiöiden kriisinratkaisukehikoista ja negatiivisista ulkoisvaikutuksista
+  - Palkanlaskenta usealle asiakkaalle samanaikaisesti, mukaan lukien kansainvälinen asiakas
+  - Itse rakennettu Python-osakeskanneri
+  - Tableau-visualisointi (UNICEF, lukutaito)
+  - Vahva tekoälytyökalujen käyttö, agenttisen AI:n kurssitus
+  - Osakkaana HVAC-verkkokaupassa Taloosi.fi
+  - Opisto ry:n rahastonhoitaja
+  - Kansainvälistä kokemusta Chilestä ja Brasiliasta
+accuracy_rules:
+  - 'SQL: "jonkin verran kokemusta", ei päivittäistä käyttöä eikä suuria datamassoja'
+  - Pääasiallinen data-analyysikieli R; Pythonilla rakennan työkaluja
+  - 'Bloomberg: jonkin verran kokemusta yliopiston lisenssin kautta, ei Bloomberg-kurssia'
+  - 'Myyntikokemus: Prisma ja Veikon Kone (myyjä / asiakaspalvelu)'
+style_rules:
+  - Ei ajatusviivoja
+  - Luonteva, inhimillinen kieli, ei kliseitä eikä paisuttelua
+  - Rehellisyys kokemuksen aukoista
+  - Suomenkielisissä käytä "Kauppatieteiden maisteri"
+  - 'Lyhyt ja konkreettinen: miksi juuri tämä yritys, mitä tuon, selkeä ehdotus jatkosta'
+languages: [suomi, englanti, vähän espanjaa]

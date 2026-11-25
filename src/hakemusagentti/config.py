@@ -1,0 +1,97 @@
+"""Settings loading.
+
+Two sources, on purpose:
+
+- config/settings.yaml: what the system does (limits, models, paths).
+  Version-controlled. No secrets.
+- .env file or environment variables: secrets (API keys, database password).
+  Never version-controlled. A real environment variable wins over .env.
+"""
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# This file is src/hakemusagentti/config.py, so parents[2] is the project root.
+# Resolving paths from here (not from the current working directory) makes
+# the commands work from any folder, e.g. when started by a scheduler.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.yaml"
+DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
+DEFAULT_DATABASE_URL = f"sqlite:///{(PROJECT_ROOT / 'data' / 'hakemusagentti.db').as_posix()}"
+
+
+class StrictModel(BaseModel):
+    """Base for settings sections: an unknown key (typo) is an error, not ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class LimitSettings(StrictModel):
+    max_new_applications_per_day: int = Field(default=10, ge=1)
+
+
+class ModelSettings(StrictModel):
+    """Claude model per task."""
+
+    research: str = "claude-sonnet-5-5"
+    writing: str = "claude-sonnet-5-5"
+    classification: str = "claude-haiku-5-5"
+
+
+class PathSettings(StrictModel):
+    """File locations. Relative paths are relative to the project root."""
+
+    # validate_default: also run the validator below on the default values.
+    model_config = ConfigDict(extra="forbid", validate_default=True)
+
+    profile: Path = Path("config/profile.yaml")
+    prompts_dir: Path = Path("config/prompts")
+    pdf_dir: Path = Path("output/pdf")
+
+    @field_validator("*")
+    @classmethod
+    def resolve_relative_to_project_root(cls, value: Path) -> Path:
+        return value if value.is_absolute() else PROJECT_ROOT / value
+
+
+class Settings(StrictModel):
+    """Everything in config/settings.yaml. A missing section uses its defaults."""
+
+    limits: LimitSettings = Field(default_factory=LimitSettings)
+    models: ModelSettings = Field(default_factory=ModelSettings)
+    paths: PathSettings = Field(default_factory=PathSettings)
+
+
+class Secrets(BaseSettings):
+    """Secrets from environment variables or the .env file.
+
+    Field names map to variables case-insensitively: anthropic_api_key reads
+    ANTHROPIC_API_KEY. SecretStr hides the value when printed or logged.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=DEFAULT_ENV_FILE,
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,  # "ANTHROPIC_API_KEY=" in .env counts as not set
+        extra="ignore",  # other variables in .env are not our business
+    )
+
+    anthropic_api_key: SecretStr | None = None
+    # Can contain a password (PostgreSQL / Supabase), so it lives here and not in settings.yaml.
+    database_url: str = DEFAULT_DATABASE_URL
+
+
+def load_settings(path: Path = DEFAULT_SETTINGS_PATH) -> Settings:
+    """Read and validate settings.yaml. Raises a clear error for typos or bad values."""
+    # Always give the encoding: Windows would otherwise use cp1252 and garble ä and ö.
+    with path.open(encoding="utf-8") as file:
+        data = yaml.safe_load(file) or {}
+    return Settings.model_validate(data)
+
+
+def load_secrets(env_file: Path | None = DEFAULT_ENV_FILE) -> Secrets:
+    """Read secrets. env_file=None reads only real environment variables (used in tests)."""
+    return Secrets(_env_file=env_file)

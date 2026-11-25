@@ -1,0 +1,121 @@
+# Hakemusagentti
+
+Oppimisprojekti: Python-pohjainen multiagenttijärjestelmä, joka etsii Helsingin yrityksiä YTJ:n
+avoimesta datasta, selvittää ensin yrityksen virallisen hakukanavan ja valmistelee räätälöidyn
+avoimen hakemuksen Google Docsiin. Sinä hyväksyt ja lähetät. **Järjestelmä ei koskaan lähetä
+sähköpostia itse**, se luo vain luonnoksia.
+
+## Eteneminen
+
+| Vaihe | Sisältö | Tila |
+|---|---|---|
+| 0 | Pohja: uv, CLI, asetukset, tietokanta, testit | valmis |
+| 1 | Etsijä (YTJ) | |
+| 2 | Hakukanavan selvittäjä | |
+| 3 | Tutkija | |
+| 4 | Haastattelija ja kirjoittaja (Google Docs) | |
+| 5 | Hyväksyntä (Sheets ja `review`) | |
+| 6 | Lähettäjä: Outlook-luonnos tai lomakepaketti | |
+| 7 | Vahti: vastausten seuranta | |
+| 8 | Analytiikka ja oppiminen | |
+| 9 | Ajastus ja viimeistely | |
+
+## Asennus
+
+1. Asenna [uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. Kloonaa repo ja asenna riippuvuudet. uv hakee tarvittaessa myös Python 3.12:n.
+   ```bash
+   uv sync
+   ```
+3. Kopioi salaisuuksien pohja `.env`-tiedostoksi ja täytä se. Avainta tarvitaan vasta vaiheesta 3 alkaen.
+   ```bash
+   cp .env.example .env
+   ```
+   Windowsin PowerShellissä: `Copy-Item .env.example .env`
+4. Luo tietokanta:
+   ```bash
+   uv run hakemusagentti init-db
+   ```
+
+## Komennot
+
+Komennot ajetaan muodossa `uv run hakemusagentti <komento>`, ja `--help` näyttää ohjeen.
+Jokainen komento, joka kirjoittaa johonkin, hyväksyy option `--dry-run`: se näyttää, mitä
+tehtäisiin, mutta ei kirjoita mihinkään.
+
+| Komento | Mitä tekee |
+|---|---|
+| `init-db` | Luo tietokantataulut. Turvallinen ajaa uudelleen, olemassa oleva data säilyy. `--dry-run` näyttää SQL:n, jonka se ajaisi. |
+| `show-config` | Näyttää ladatut asetukset ja sen, mitkä salaisuudet on asetettu (ei koskaan niiden arvoja). |
+
+## Asetukset
+
+- `config/settings.yaml`: mitä järjestelmä tekee (rajat, mallit, polut). Versionhallinnassa, ei
+  salaisuuksia. Kirjoitusvirhe avaimen nimessä antaa selvän virheen eikä ohitu hiljaa.
+- `.env`: salaisuudet (`ANTHROPIC_API_KEY`, valinnainen `DATABASE_URL`). Ei koskaan
+  versionhallintaan. Oikea ympäristömuuttuja voittaa `.env`:n arvon.
+- `config/profile.yaml`: taustasi ja tyylisäännöt. Kirjoittaja saa väittää vain sitä, mitä tässä
+  tiedostossa tai vastauksissasi on. Repo on yksityinen, joten profiili on versionhallinnassa.
+
+Tietokanta on oletuksena paikallinen SQLite-tiedosto `data/hakemusagentti.db`. PostgreSQL:ään
+(esim. Supabase) vaihdetaan asettamalla `.env`:iin `DATABASE_URL` ja asentamalla ajuri
+(`uv add "psycopg[binary]"`). Huom: `init-db` luo vain puuttuvat taulut eikä muuta olemassa
+olevia, joten uusi sarake vaatii myöhemmin migraation.
+
+## Ehdottomat säännöt ja niiden toteutus
+
+| Sääntö | Toteutus |
+|---|---|
+| Ei koskaan lähetä sähköpostia | Send-toimintoa ei ole. Outlookista pyydetään vain `Mail.ReadWrite`-oikeus, ja lähettäminen vaatisi `Mail.Send`-oikeuden (vaihe 6). |
+| `--dry-run` | Jokaisessa kirjoittavassa komennossa yhteinen `DryRun`-optio. |
+| Päiväraja | `limits.max_new_applications_per_day`, oletus 10 (vaihe 4). |
+| Salaisuudet vain `.env`:ssä | `.env` on `.gitignore`:ssa, ja testi varmistaa sen. Typerin virhetulosteet eivät näytä muuttujien arvoja. |
+| GDPR | Yhteyshenkilöistä vain nimi, rooli, työsähköposti ja lähde-URL. `purge-contacts` poistaa ne (vaihe 2). |
+| Kohtelias haku | robots.txt, viive pyyntöjen välillä, tunnistettava User-Agent. Ei LinkedIniä eikä Google Mapsia (vaiheet 1 ja 2). |
+| Ei keksittyä kokemusta | Väitteet vain `profile.yaml`:sta tai vastauksistasi, ja koodi tarkistaa ne (vaihe 4). |
+| Virallinen hakukanava ensin | Hakemusta ei kirjoiteta ilman selvitettyä kanavaa. Sähköpostiosoitteita ei arvata (vaihe 2). |
+
+## Projektin rakenne
+
+```
+config/
+  settings.yaml      asetukset
+  profile.yaml       taustasi ja tyylisäännöt
+src/hakemusagentti/
+  cli.py             komennot (Typer)
+  config.py          asetusten ja salaisuuksien lataus (Pydantic)
+  models.py          tietokantataulut (SQLAlchemy)
+  db.py              tietokantayhteys ja taulujen luonti
+tests/               pytest-testit, ulkoiset API:t mockataan
+docs/LEARNINGS.md    opit vaiheittain
+```
+
+Myöhemmin tulevat `agents/` (etsijä, kanava, tutkija, haastattelija, kirjoittaja, lähettäjä,
+vahti), `integrations/` (YTJ, LLM, Google, Graph) ja `config/prompts/`.
+
+## Tietomalli
+
+| Taulu | Sisältö |
+|---|---|
+| `companies` | YTJ-tiedot, status, virallinen hakukanava ja sen todiste, tutkimuksen tulos |
+| `contacts` | Rekrytointi- tai HR-yhteyshenkilöt (vain välttämätön, poistetaan `purge-contacts`-komennolla) |
+| `applications` | Hakemus: kieli, prompt-versio, malli, piirteet, AI:n teksti ja lopullinen teksti, muokkausaste, Docs-linkki, status |
+| `personalization_answers` | Vastauksesi tarkentaviin kysymyksiin (tyhjä vastaus = ohitit kysymyksen) |
+| `responses` | Saapuneet vastaukset, niiden luokka ja viive |
+| `events` | Yleinen tapahtumaloki |
+| `llm_calls` | Jokaisen LLM-kutsun token-kulutus |
+
+## Testit ja koodin tarkistus
+
+```bash
+uv run pytest
+```
+```bash
+uv run ruff check .
+```
+```bash
+uv run ruff format .
+```
+
+Testit käyttävät aina väliaikaista tietokantaa ja valeavainta, joten ne eivät koske oikeaan
+dataan eivätkä oikeisiin palveluihin.

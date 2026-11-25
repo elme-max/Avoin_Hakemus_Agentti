@@ -1,0 +1,19 @@
+# Hakemusagentti settings. No secrets here: those go to .env (see .env.example).
+# Relative paths are relative to the project folder.
+# A typo in a key name is reported as an error (check with: uv run hakemusagentti show-config).
+
+limits:
+  # Hard upper limit for new applications per day.
+  max_new_applications_per_day: 10
+
+models:
+  # Claude model per task. Research and writing need quality; classifying
+  # reply emails is a simple task, so a small and cheap model is enough.
+  research: claude-sonnet-5-5
+  writing: claude-sonnet-5-5
+  classification: claude-haiku-5-5
+
+paths:
+  profile: config/profile.yaml # your background and style rules
+  prompts_dir: config/prompts # versioned prompts (writer_v1.md, ...)
+  pdf_dir: output/pdf # PDFs exported from Google Docs
