@@ -11,7 +11,7 @@ sähköpostia itse**, se luo vain luonnoksia.
 |---|---|---|
 | 0 | Pohja: uv, CLI, asetukset, tietokanta, testit | valmis |
 | 1 | Etsijä (YTJ) | valmis |
-| 2 | Hakukanavan selvittäjä | |
+| 2 | Hakukanavan selvittäjä | valmis |
 | 3 | Tutkija | |
 | 4 | Haastattelija ja kirjoittaja (Google Docs) | |
 | 5 | Hyväksyntä (Sheets ja `review`) | |
@@ -27,7 +27,8 @@ sähköpostia itse**, se luo vain luonnoksia.
    ```bash
    uv sync
    ```
-3. Kopioi salaisuuksien pohja `.env`-tiedostoksi ja täytä se. Avainta tarvitaan vasta vaiheesta 3 alkaen.
+3. Kopioi salaisuuksien pohja `.env`-tiedostoksi ja täytä se. Anthropicin API-avainta tarvitaan
+   vaiheesta 2 (`find-channel`) alkaen.
    ```bash
    cp .env.example .env
    ```
@@ -47,12 +48,38 @@ tehtäisiin, mutta ei kirjoita mihinkään.
 |---|---|
 | `init-db` | Luo tietokantataulut. Turvallinen ajaa uudelleen, olemassa oleva data säilyy. `--dry-run` näyttää SQL:n, jonka se ajaisi. |
 | `find --limit 50` | Hakee YTJ:stä uusia aktiivisia yrityksiä asetusten suodattimilla ja tallentaa ne ilman duplikaatteja. Toimialat vuorottelevat, ja julkiset osakeyhtiöt (OYJ) tulevat ensin. Rajapinta on hidas (noin 3,5 s per pyyntö), joten 50 yritystä vie muutaman minuutin. `--dry-run` näyttää löydöt tallentamatta. |
+| `find-channel --limit 20` | Selvittää uusien yritysten virallisen hakukanavan (katso alla). Tulostaa jokaisen yrityksen kanavan ja todisteen sekä lopuksi token-kulutuksen. `--dry-run` näyttää tulokset tallentamatta (Claude-kutsut maksavat silti). |
+| `no-channel-list` | Listaa yritykset, joille kanavaa ei löytynyt, ja syyn. Sinä päätät, mitä niille tehdään. `--skipped` listaa ne, jotka kieltäytyvät avoimista hakemuksista. |
+| `purge-contacts` | GDPR: poistaa yhteyshenkilöt ja heidän osoitteensa haun päätyttyä. Kysyy vahvistuksen (`--yes` ohittaa), `--dry-run` näyttää määrät. |
 | `show-config` | Näyttää ladatut asetukset ja sen, mitkä salaisuudet on asetettu (ei koskaan niiden arvoja). |
+
+## Hakukanavan selvitys (`find-channel`)
+
+Ajetaan jokaiselle uudelle yritykselle ennen tutkimista ja kirjoittamista:
+
+1. **Verkkosivu** otetaan YTJ:stä. Jos sitä ei ole, Claude etsii sen web search -työkalulla, ja
+   sivu hyväksytään vain, jos siinä näkyy yrityksen Y-tunnus tai koko nimi.
+2. **Sivut**: etusivu, sitten ura-, rekry-, yhteystieto- ja avoimen hakemuksen sivut, myös
+   rekrytointijärjestelmissä (Teamtailor, Laura, Workday, ReachMee ...). Enintään
+   `channel.max_pages_per_company` sivua. robots.txt ja tauot huomioidaan.
+3. **Päätös**: Claude (`models.channel`, structured output) valitsee kanavan etusijajärjestyksessä:
+   `ats_form`, `email`, `contact_person`, `none`. Kehote on tiedostossa `config/prompts/channel_v1.md`.
+4. **Tarkistus koodissa**: sähköpostiosoitteen tai lomakkeen osoitteen pitää löytyä haetulta
+   sivulta, ja todistelainauksen pitää löytyä sivulta sanasta sanaan. Muuten yritys saa statuksen
+   `no_channel`, ja syy näkyy `no-channel-list`-listassa. Mitään ei arvata.
+
+Tulos: `channel_found` (kanava, osoite, todiste-URL ja lainaus tallennetaan), `skipped` (yritys
+kertoo, ettei ota avoimia hakemuksia) tai `no_channel`.
+
+**Kustannus:** noin 4 senttiä per yritys, tai noin 11 senttiä, jos verkkosivu pitää etsiä
+(Sonnet 5.5: 2 $ / 10 $ per miljoona tokenia, web search 1 sentti per haku). Jokaisen kutsun
+tokenit tallentuvat `llm_calls`-tauluun ja web-haut `events`-tauluun. Sonnet-kutsuissa on
+palvelinpuolen varamalli (`fallbacks`), jos malli kieltäytyy pyynnöstä.
 
 ## Asetukset
 
-- `config/settings.yaml`: mitä järjestelmä tekee: hakusuodattimet (`finder`), käytös muiden
-  palvelimia kohtaan (`http`), rajat, mallit ja polut. Versionhallinnassa, ei salaisuuksia.
+- `config/settings.yaml`: mitä järjestelmä tekee: hakusuodattimet (`finder`), kanavan selvitys
+  (`channel`), käytös muiden palvelimia kohtaan (`http`), rajat, mallit ja polut. Versionhallinnassa, ei salaisuuksia.
   Kirjoitusvirhe avaimen nimessä antaa selvän virheen eikä ohitu hiljaa.
 - `.env`: salaisuudet (`ANTHROPIC_API_KEY`, valinnainen `DATABASE_URL`). Ei koskaan
   versionhallintaan. Oikea ympäristömuuttuja voittaa `.env`:n arvon.
@@ -72,10 +99,10 @@ olevia, joten uusi sarake vaatii myöhemmin migraation.
 | `--dry-run` | Jokaisessa kirjoittavassa komennossa yhteinen `DryRun`-optio. |
 | Päiväraja | `limits.max_new_applications_per_day`, oletus 10 (vaihe 4). |
 | Salaisuudet vain `.env`:ssä | `.env` on `.gitignore`:ssa, ja testi varmistaa sen. Typerin virhetulosteet eivät näytä muuttujien arvoja. |
-| GDPR | Yhteyshenkilöistä vain nimi, rooli, työsähköposti ja lähde-URL. `purge-contacts` poistaa ne (vaihe 2). |
-| Kohtelias haku | Tunnistettava User-Agent ja vähintään 0,5 s tauko pyyntöjen välillä (vaihe 1). robots.txt, eikä LinkedIniä tai Google Mapsia (vaihe 2). |
+| GDPR | Yhteyshenkilöistä vain nimi, rooli, työsähköposti ja lähde-URL. `purge-contacts` poistaa ne ja tyhjentää yritysten yhteyshenkilöosoitteet. |
+| Kohtelias haku | Tunnistettava User-Agent, vähintään 0,5 s tauko saman palvelimen pyyntöjen välillä, robots.txt ja sen Crawl-delay. LinkedIn, Google ja some ovat `channel.blocked_domains`-listalla, eikä niitä haeta edes uudelleenohjauksen kautta. |
 | Ei keksittyä kokemusta | Väitteet vain `profile.yaml`:sta tai vastauksistasi, ja koodi tarkistaa ne (vaihe 4). |
-| Virallinen hakukanava ensin | Hakemusta ei kirjoiteta ilman selvitettyä kanavaa. Sähköpostiosoitteita ei arvata (vaihe 2). |
+| Virallinen hakukanava ensin | `find-channel` ajetaan ensin, ja vain `channel_found`-yritykset etenevät. Osoitteen pitää löytyä yrityksen sivulta, joten arvattu osoite hylätään. |
 
 ## Projektin rakenne
 
@@ -88,18 +115,23 @@ src/hakemusagentti/
   config.py          asetusten ja salaisuuksien lataus (Pydantic)
   models.py          tietokantataulut (SQLAlchemy)
   db.py              tietokantayhteys ja taulujen luonti
+  prompts.py         versioitujen kehotteiden lataus
   agents/
     finder.py        etsijä: uudet yritykset YTJ:stä
+    channel.py       virallisen hakukanavan selvitys
   integrations/
     ytj.py           PRH:n YTJ-rajapinnan asiakas
-tests/               pytest-testit, ulkoiset API:t mockataan (fakes.py = vale-YTJ)
+    web.py           kohtelias verkkosivujen haku (robots.txt, tauot)
+    llm.py           Claude API: structured output, web search, token-kirjanpito
+config/prompts/      kehotteet: channel_v1.md, website_search_v1.md
+tests/               pytest-testit, ulkoiset palvelut korvataan valepalveluilla (fakes.py)
 docs/
   LEARNINGS.md       opit vaiheittain
   ytj-api.md         mitä YTJ-rajapinnasta saa ja mitä siitä opittiin
 ```
 
-Myöhemmin tulevat muut agentit (kanava, tutkija, haastattelija, kirjoittaja, lähettäjä, vahti),
-muut integraatiot (LLM, Google, Graph) ja `config/prompts/`.
+Myöhemmin tulevat muut agentit (tutkija, haastattelija, kirjoittaja, lähettäjä, vahti) ja
+integraatiot (Google, Graph).
 
 Yritystiedot: PRH, YTJ:n avoin data (CC BY 4.0).
 

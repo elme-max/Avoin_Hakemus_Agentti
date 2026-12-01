@@ -4,18 +4,25 @@ Each command is a plain function. Typer turns the function signature (type
 hints and defaults) into command line options and help texts.
 """
 
+import itertools
+from collections import Counter
 from typing import Annotated
 
+import anthropic
 import typer
 import yaml
 from pydantic import ValidationError
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from hakemusagentti import db
+from hakemusagentti.agents.channel import ChannelResult, find_channels, purge_contact_data
 from hakemusagentti.agents.finder import find_companies
 from hakemusagentti.config import DEFAULT_SETTINGS_PATH, Settings, load_secrets, load_settings
+from hakemusagentti.integrations.llm import Claude
+from hakemusagentti.integrations.web import WebFetcher
 from hakemusagentti.integrations.ytj import YtjClient, YtjCompany
+from hakemusagentti.models import ChannelType, Company, CompanyStatus, Contact
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -55,9 +62,27 @@ def _engine_or_exit() -> Engine:
     return engine
 
 
+# The make_* functions are separate so that the tests can replace them with fakes.
+
+
 def make_ytj_client(settings: Settings) -> YtjClient:
-    """A separate function so that the tests can replace it with a mocked client."""
     return YtjClient.create(settings.http)
+
+
+def make_web_fetcher(settings: Settings) -> WebFetcher:
+    return WebFetcher.create(settings.http, settings.channel.blocked_domains)
+
+
+def make_claude(api_key: str) -> Claude:
+    return Claude.create(api_key)
+
+
+def _claude_or_exit() -> Claude:
+    api_key = load_secrets().anthropic_api_key
+    if api_key is None:
+        typer.echo("ANTHROPIC_API_KEY is not set. Add it to .env (see .env.example).", err=True)
+        raise typer.Exit(code=1)
+    return make_claude(api_key.get_secret_value())
 
 
 @app.command()
@@ -117,6 +142,102 @@ def find(
     if result.error:
         typer.echo(result.error, err=True)
         raise typer.Exit(code=1)
+
+
+@app.command()
+def find_channel(
+    limit: Annotated[int, typer.Option(min=1, help="How many new companies to check.")] = 20,
+    dry_run: DryRun = False,
+) -> None:
+    """Find the official application channel of new companies (always before research)."""
+    settings = _settings_or_exit()
+    engine = _engine_or_exit()
+    claude = _claude_or_exit()
+    number = itertools.count(1)
+
+    def show(result: ChannelResult) -> None:
+        searched = " (found by web search)" if result.website_found_by_search else ""
+        typer.echo(f"\n[{next(number)}] {result.company.name} ({result.company.business_id})")
+        typer.echo(f"  website: {result.website or '-'}{searched}")
+        if result.status is CompanyStatus.CHANNEL_FOUND:
+            typer.echo(f"  {result.channel_type.value}: {result.address}")
+            typer.echo(f'  evidence: {result.evidence_url} "{result.evidence_quote}"')
+        else:
+            typer.echo(f"  {result.status.value}: {result.reason}")
+
+    typer.echo(f"Checking up to {limit} new companies...")
+    try:
+        with make_web_fetcher(settings) as web, Session(engine) as session:
+            results = find_channels(session, web, claude, settings, limit, dry_run, on_result=show)
+    except anthropic.APIError as error:  # e.g. no credit left, or the API is down
+        typer.echo(f"Claude API error, stopped: {error}", err=True)
+        raise typer.Exit(code=1) from error
+
+    if not results:
+        typer.echo("No new companies to check. Run find first.")
+        return
+    statuses = Counter(result.status for result in results)
+    calls = [call for result in results for call in result.calls]
+    typer.echo(
+        f"\nChecked {len(results)}: {statuses[CompanyStatus.CHANNEL_FOUND]} channel found, "
+        f"{statuses[CompanyStatus.NO_CHANNEL]} no channel, "
+        f"{statuses[CompanyStatus.SKIPPED]} refuse open applications."
+    )
+    typer.echo(
+        f"Claude: {sum(call.input_tokens for call in calls)} input and "
+        f"{sum(call.output_tokens for call in calls)} output tokens, "
+        f"{sum(call.web_searches for call in calls)} web searches."
+    )
+    if dry_run:
+        typer.echo("Dry run: nothing was written.")
+
+
+@app.command()
+def no_channel_list(
+    skipped: Annotated[
+        bool, typer.Option("--skipped", help="List the companies that refuse open applications.")
+    ] = False,
+) -> None:
+    """List the companies without an official application channel, for you to decide."""
+    engine = _engine_or_exit()
+    status = CompanyStatus.SKIPPED if skipped else CompanyStatus.NO_CHANNEL
+    with Session(engine) as session:
+        companies = session.scalars(
+            select(Company).where(Company.status == status).order_by(Company.name)
+        ).all()
+        for company in companies:
+            typer.echo(f"{company.business_id}  {company.name}  {company.website or '-'}")
+            typer.echo(f"    {company.skip_reason or ''}")
+    typer.echo(f"\n{len(companies)} companies.")
+
+
+@app.command()
+def purge_contacts(
+    dry_run: DryRun = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation.")] = False,
+) -> None:
+    """Delete the stored personal data of contact persons (GDPR), when the job search is over."""
+    engine = _engine_or_exit()
+    with Session(engine) as session:
+        contacts = len(session.scalars(select(Contact)).all())
+        companies = len(
+            session.scalars(
+                select(Company).where(Company.channel_type == ChannelType.CONTACT_PERSON)
+            ).all()
+        )
+        typer.echo(
+            f"{contacts} contact persons, and the addresses of {companies} companies "
+            "whose channel is a contact person."
+        )
+        if dry_run:
+            typer.echo("Dry run: nothing was deleted.")
+            return
+        if contacts == 0 and companies == 0:
+            return
+        if not yes:
+            typer.confirm("Delete this personal data permanently?", abort=True)
+        purge_contact_data(session)
+    typer.echo("Deleted.")
 
 
 @app.command()

@@ -4,11 +4,14 @@ version = "0.1.0"
 description = "Multi-agent system that prepares open job applications. Creates drafts only, never sends email."
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.15.0",
     "httpx>=0.28.1",
+    "lxml>=6.2.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pyyaml>=6.0.4",
     "sqlalchemy>=2.1.9",
+    "trafilatura>=2.4.0",
     "typer>=0.29.2",
 ]
 
@@ -28,6 +31,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A warning from a library used by trafilatura, not about our code
+filterwarnings = ["ignore::urllib3.exceptions.DependencyWarning"]
 
 [tool.ruff]
 line-length = 100

@@ -39,3 +39,24 @@ Jokaisen vaiheen keskeiset opit lyhyesti.
   virhe raportoidaan (exit code 1). Hidas ajo ei mene hukkaan.
 - **YAML-ansa 2**: lainaamaton `62` on YAML:lle numero. Pydantic hylkää sen, koska koodien pitää
   olla tekstiä (muuten "01" menettäisi nollansa).
+
+## Vaihe 2: Hakukanavan selvittäjä
+
+- **Älä luota mallin vastaukseen, tarkista se koodissa.** Malli voi keksiä sähköpostiosoitteen tai
+  lainauksen. Siksi osoitteen pitää löytyä haetulta sivulta ja lainauksen sanasta sanaan. Testi
+  varmistaa, että arvattu osoite hylätään.
+- **Structured output**: `messages.parse()` ja Pydantic-malli. Malli palauttaa dataa, joka
+  validoidaan suoraan Python-olioksi. `stop_reason` tarkistetaan aina ensin (kieltäytyminen,
+  katkennut vastaus).
+- **Palvelinpuolen työkalut**: web search ajetaan Anthropicin palvelimella. Jos palvelin keskeyttää
+  pitkän haun (`pause_turn`), vastaus lähetetään takaisin sellaisenaan, ja haku jatkuu.
+- **Kohteliaisuus käytännössä**: robots.txt (RFC 9309: puuttuva tiedosto = kaikki sallittu,
+  palvelinvirhe = ei mitään), Crawl-delay ja uudelleenohjausten seuraaminen käsin, jotta myös
+  jokainen uusi palvelin tarkistetaan.
+- **Prompt injection**: verkkosivun teksti on dataa eikä ohjeita. Kehote sanoo sen, ja koodin
+  tarkistukset rajaavat vahingot.
+- **Testaus kahdella tasolla**: agentin testeissä Claude ja verkkosivut ovat valepalveluita.
+  Kääreen testissä oikea SDK keskustelee vale-HTTP-palvelimen kanssa, mikä varmistaa pyynnön
+  todellisen muodon ilman oikeaa API-avainta.
+- **Testit löysivät bugin**: `load_prompt(polku, nimi, name=...)` törmäsi parametrin nimeen.
+  Korjaus: `/` tekee parametreista vain sijaintiparametreja (positional-only).

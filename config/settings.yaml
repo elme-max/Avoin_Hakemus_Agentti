@@ -12,6 +12,19 @@ finder:
   # Searched in this order. OYJ first: public companies are large employers.
   company_forms: [OYJ, OY]
 
+channel:
+  # Pages read per company: home page + careers, contact and open application pages.
+  max_pages_per_company: 6
+  # Web searches per company when YTJ has no website (each costs about 1 cent).
+  max_web_searches: 3
+  # Never fetched. Project rule: no scraping of LinkedIn or Google Maps.
+  blocked_domains: [linkedin.com, google.com, goo.gl, facebook.com, instagram.com, x.com, twitter.com]
+  # Left out of web search results: directories and social media are not the company's own site.
+  search_blocked_domains:
+    [linkedin.com, facebook.com, instagram.com, x.com, youtube.com, finder.fi, asiakastieto.fi,
+     kauppalehti.fi, fonecta.fi, ytj.fi, prh.fi, proff.fi, vainu.com, rekisteritiedot.fi,
+     yritystele.fi, taloussanomat.fi]
+
 http:
   # Sent with every request so that the server owner can see who is asking.
   # You can add your own contact address here if you want to.
@@ -24,8 +37,9 @@ limits:
   max_new_applications_per_day: 10
 
 models:
-  # Claude model per task. Research and writing need quality; classifying
-  # reply emails is a simple task, so a small and cheap model is enough.
+  # Claude model per task. Finding the channel, research and writing need quality;
+  # classifying reply emails is a simple task, so a small and cheap model is enough.
+  channel: claude-sonnet-5-5
   research: claude-sonnet-5-5
   writing: claude-sonnet-5-5
   classification: claude-haiku-5-5

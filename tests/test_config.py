@@ -112,6 +112,25 @@ def test_env_file_is_gitignored_and_example_has_no_real_keys():
     assert "sk-ant-" not in example
 
 
+def test_channel_rules_in_settings():
+    channel = load_settings().channel
+    assert "linkedin.com" in channel.blocked_domains  # project rule: no LinkedIn scraping
+    assert "google.com" in channel.blocked_domains  # ...and no Google Maps
+    assert channel.max_pages_per_company >= 1
+
+
+def test_prompts_exist_and_fill_in():
+    from hakemusagentti.prompts import load_prompt
+
+    prompts_dir = load_settings().paths.prompts_dir
+    assert "Never guess" in load_prompt(prompts_dir, "channel_v1")
+    search = load_prompt(
+        prompts_dir, "website_search_v1", name="Esimerkki Oy", business_id="1234567-8",
+        municipality="Helsinki",
+    )  # fmt: skip
+    assert "Esimerkki Oy" in search and "1234567-8" in search and "$" not in search
+
+
 def test_profile_is_valid_and_every_rule_is_plain_text():
     path = PROJECT_ROOT / "config" / "profile.yaml"
     profile = yaml.safe_load(path.read_text(encoding="utf-8"))
