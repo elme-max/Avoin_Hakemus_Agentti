@@ -77,6 +77,35 @@ def make_claude(api_key: str) -> Claude:
     return Claude.create(api_key)
 
 
+def explain_api_error(error: anthropic.APIError) -> str:
+    """A short explanation of a Claude API error, and what to do about it."""
+    status = getattr(error, "status_code", None)
+    if isinstance(error, anthropic.AuthenticationError):
+        return (
+            "The API key was not accepted. Check ANTHROPIC_API_KEY in .env: "
+            "the whole key on one line, without quotes."
+        )
+    if status == 402 or "credit balance" in str(error).lower():
+        return (
+            "Your API credit has run out or was never added. Buy credit at "
+            "console.anthropic.com (Billing). A Claude.ai subscription does not cover the API."
+        )
+    if isinstance(error, anthropic.RateLimitError):
+        return (
+            "Your account's rate limit or spend limit was reached. New accounts have low "
+            "limits: wait a minute and try a smaller --limit, or check Limits in the Console."
+        )
+    if isinstance(error, anthropic.NotFoundError):
+        return "The model is not available to your account. Check the models in settings.yaml."
+    if isinstance(error, anthropic.PermissionDeniedError):
+        return "This API key is not allowed to do this. Check the key's workspace in the Console."
+    if isinstance(error, anthropic.APIConnectionError):
+        return "The Claude API could not be reached. Check your internet connection."
+    if status is not None and status >= 500:
+        return "The Claude API had a temporary problem. Try again in a while."
+    return "The request was not accepted. The details below tell why."
+
+
 def _claude_or_exit() -> Claude:
     api_key = load_secrets().anthropic_api_key
     if api_key is None:
@@ -170,8 +199,12 @@ def find_channel(
         with make_web_fetcher(settings) as web, Session(engine) as session:
             results = find_channels(session, web, claude, settings, limit, dry_run, on_result=show)
     except anthropic.APIError as error:  # e.g. no credit left, or the API is down
-        typer.echo(f"Claude API error, stopped: {error}", err=True)
+        typer.echo(f"\nClaude API error, stopped. {explain_api_error(error)}", err=True)
+        typer.echo(f"Details: {error}", err=True)
         raise typer.Exit(code=1) from error
+    finally:
+        for note in claude.notes:
+            typer.echo(f"Note: {note}")
 
     if not results:
         typer.echo("No new companies to check. Run find first.")

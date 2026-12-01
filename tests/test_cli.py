@@ -1,3 +1,5 @@
+import anthropic
+import httpx2
 import pytest
 from fakes import FakeClaude, FakeWeb, FakeYtjApi, raw_company
 from sqlalchemy import select
@@ -218,6 +220,45 @@ def test_purge_contacts(db_path, fake_channel_services):
     assert "Deleted." in result.output
     with Session(make_engine(f"sqlite:///{db_path.as_posix()}")) as session:
         assert session.scalar(select(Contact)) is None
+
+
+def api_error(error_class, status: int, message: str) -> anthropic.APIStatusError:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    return error_class(message, response=httpx2.Response(status, request=request), body=None)
+
+
+@pytest.mark.parametrize(
+    ("error", "explanation"),
+    [
+        (api_error(anthropic.AuthenticationError, 401, "invalid x-api-key"), "API key was not"),
+        (
+            api_error(anthropic.BadRequestError, 400, "Your credit balance is too low."),
+            "credit has run out",
+        ),
+        (api_error(anthropic.RateLimitError, 429, "Too many requests"), "rate limit"),
+        (api_error(anthropic.NotFoundError, 404, "model: claude-x"), "model is not available"),
+        (api_error(anthropic.InternalServerError, 500, "Internal error"), "temporary problem"),
+    ],
+)
+def test_api_errors_are_explained(error, explanation):
+    assert explanation in cli.explain_api_error(error)
+
+
+def test_find_channel_stops_on_api_error_and_explains_it(db_path, monkeypatch):
+    add_company(db_path)
+    error = api_error(anthropic.AuthenticationError, 401, "invalid x-api-key")
+    monkeypatch.setattr(
+        cli, "make_web_fetcher", lambda settings: FakeWeb({f"{SITE}/": CONTACT_PAGE}).fetcher()
+    )
+    monkeypatch.setattr(cli, "make_claude", lambda api_key: FakeClaude(error=error))
+
+    result = runner.invoke(app, ["find-channel"])
+
+    assert result.exit_code == 1
+    assert "Claude API error, stopped. The API key was not accepted" in result.output
+    assert "Details:" in result.output and "invalid x-api-key" in result.output
+    with Session(make_engine(f"sqlite:///{db_path.as_posix()}")) as session:
+        assert session.scalar(select(Company)).status is CompanyStatus.NEW  # tried again next time
 
 
 def test_invalid_settings_give_a_clear_error(tmp_path, monkeypatch):

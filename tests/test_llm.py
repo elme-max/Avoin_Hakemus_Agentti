@@ -100,6 +100,29 @@ def test_web_search_continues_a_paused_turn_and_counts_searches():
     assert sum(record.web_searches for record in claude.take_records()) == 3
 
 
+def message_json(text: str = '{"website": "https://x.fi", "sure": true}') -> dict:
+    """A Messages API response, as the real server would send it."""
+    return {
+        "id": "msg_test",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-5",
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 1500, "output_tokens": 250},
+    }
+
+
+def real_client(server) -> anthropic.Anthropic:
+    """The real Anthropic SDK, talking to a fake HTTP server instead of the internet."""
+    return anthropic.Anthropic(
+        api_key="test-key-not-real",
+        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(server)),
+        max_retries=0,
+    )
+
+
 def test_real_sdk_sends_the_expected_request():
     """The real Anthropic SDK against a fake HTTP server: checks the actual request body."""
     seen = {}
@@ -107,26 +130,9 @@ def test_real_sdk_sends_the_expected_request():
     def server(request: httpx2.Request) -> httpx2.Response:
         seen["body"] = json.loads(request.content)
         seen["beta"] = request.headers.get("anthropic-beta", "")
-        return httpx2.Response(
-            200,
-            json={
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "model": "claude-sonnet-5-5",
-                "content": [{"type": "text", "text": '{"website": "https://x.fi", "sure": true}'}],
-                "stop_reason": "end_turn",
-                "stop_sequence": None,
-                "usage": {"input_tokens": 1500, "output_tokens": 250},
-            },
-        )
+        return httpx2.Response(200, json=message_json())
 
-    client = anthropic.Anthropic(
-        api_key="test-key-not-real",
-        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(server)),
-        max_retries=0,
-    )
-    claude = Claude(client)
+    claude = Claude(real_client(server))
 
     assert ask(claude) == Answer(website="https://x.fi", sure=True)
 
@@ -138,3 +144,38 @@ def test_real_sdk_sends_the_expected_request():
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert set(body["output_config"]["format"]["schema"]["properties"]) == {"website", "sure"}
     assert claude.take_records()[0].input_tokens == 1500
+
+
+def test_account_without_the_fallback_beta_continues_without_it():
+    """The API answers 400 to a beta the account does not have: retry once without it."""
+    betas_sent = []
+
+    def server(request: httpx2.Request) -> httpx2.Response:
+        beta = request.headers.get("anthropic-beta", "")
+        betas_sent.append(FALLBACK_BETA in beta)
+        if FALLBACK_BETA in beta:
+            error = f"Unexpected value(s) `{FALLBACK_BETA}` for the `anthropic-beta` header."
+            return httpx2.Response(
+                400,
+                json={
+                    "type": "error",
+                    "error": {"type": "invalid_request_error", "message": error},
+                },
+            )
+        return httpx2.Response(200, json=message_json())
+
+    claude = Claude(real_client(server))
+
+    assert ask(claude).website == "https://x.fi"
+    assert ask(claude).website == "https://x.fi"
+    assert betas_sent == [True, False, False]  # tried once, then never again in this run
+    assert "not enabled for your account" in claude.notes[0]
+
+
+def test_other_bad_requests_are_not_retried():
+    def server(request: httpx2.Request) -> httpx2.Response:
+        error = {"type": "invalid_request_error", "message": "prompt is too long"}
+        return httpx2.Response(400, json={"type": "error", "error": error})
+
+    with pytest.raises(anthropic.BadRequestError, match="prompt is too long"):
+        ask(Claude(real_client(server)))

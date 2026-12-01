@@ -19,6 +19,8 @@ SERVER_FALLBACK_MODELS = {
 }  # fmt: skip
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_CONTINUATIONS = 3  # "pause_turn": the server paused a long web search; we let it continue
+# The SDK retries rate limits (429) and overloads itself, waiting as long as the API asks.
+MAX_RETRIES = 4
 
 
 class LLMError(Exception):
@@ -38,10 +40,12 @@ class Claude:
     def __init__(self, client: anthropic.Anthropic) -> None:
         self.client = client
         self.records: list[CallRecord] = []
+        self.use_fallbacks = True
+        self.notes: list[str] = []  # things worth telling the user after the run
 
     @classmethod
     def create(cls, api_key: str) -> Self:
-        return cls(anthropic.Anthropic(api_key=api_key))
+        return cls(anthropic.Anthropic(api_key=api_key, max_retries=MAX_RETRIES))
 
     def take_records(self) -> list[CallRecord]:
         """Return the records of the calls made since the last time, and forget them."""
@@ -61,14 +65,14 @@ class Claude:
     ) -> T:
         """Ask for data, not prose: the answer is validated into output_type (structured output)."""
         try:
-            response = self.client.beta.messages.parse(
+            response = self._call(
+                self.client.beta.messages.parse,
                 model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
                 output_format=output_type,
                 output_config={"effort": effort},  # effort: how much the model thinks
-                **_fallback_options(model),
             )
         except ValidationError as error:  # the text was not valid JSON for output_type
             raise LLMError(f"the answer did not match the expected format: {error}") from error
@@ -104,13 +108,13 @@ class Claude:
             tool["blocked_domains"] = blocked_domains
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         for _ in range(MAX_CONTINUATIONS + 1):
-            response = self.client.beta.messages.create(
+            response = self._call(
+                self.client.beta.messages.create,
                 model=model,
                 max_tokens=max_tokens,
                 messages=messages,
                 tools=[tool],
                 output_config={"effort": effort},
-                **_fallback_options(model),
             )
             self._record(agent, response)
             if response.stop_reason != "pause_turn":
@@ -119,6 +123,25 @@ class Claude:
             messages = [messages[0], {"role": "assistant", "content": response.content}]
         _check_stop_reason(response)
         return "\n".join(block.text for block in response.content if block.type == "text")
+
+    def _call(self, method: Any, *, model: str, **request: Any) -> Any:
+        """Make the API call, with the server-side fallback when the model has one.
+
+        The fallback is a beta feature. If the account does not have it, the API
+        answers 400 about the anthropic-beta header: then continue without it.
+        """
+        options = _fallback_options(model) if self.use_fallbacks else {}
+        try:
+            return method(model=model, **request, **options)
+        except anthropic.BadRequestError as error:
+            if not options or "anthropic-beta" not in str(error):
+                raise
+            self.use_fallbacks = False
+            self.notes.append(
+                "The server-side fallback (a beta feature) is not enabled for your account, "
+                "so the calls were made without it."
+            )
+            return method(model=model, **request)
 
     def _record(self, agent: str, response: Any) -> None:
         usage = response.usage

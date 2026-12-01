@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
-from hakemusagentti.integrations.llm import CallRecord, LLMError
+from hakemusagentti.integrations.llm import CallRecord
 from hakemusagentti.integrations.web import WebFetcher
 from hakemusagentti.integrations.ytj import YtjClient
 
@@ -160,13 +160,14 @@ class FakeClaude:
         self,
         decision: BaseModel | None = None,
         website_answer: str = "WEBSITE: NONE",
-        error: LLMError | None = None,
+        error: Exception | None = None,
     ) -> None:
         self.decision = decision
         self.website_answer = website_answer
-        self.error = error
+        self.error = error  # raised by structured(): an LLMError or an API error
         self.prompts: list[str] = []
         self.records: list[CallRecord] = []
+        self.notes: list[str] = []
 
     def structured(self, *, agent: str, model: str, prompt: str, **_: Any) -> BaseModel | None:
         self.prompts.append(prompt)
