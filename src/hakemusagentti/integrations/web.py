@@ -12,17 +12,23 @@ from __future__ import annotations
 
 import re
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Self
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
-import trafilatura
 from lxml import etree
 from lxml import html as lxml_html
 
 from hakemusagentti.config import HttpSettings
+
+with warnings.catch_warnings():
+    # trafilatura loads urllib3's optional SOCKS proxy support, which warns when the
+    # PySocks package is missing. We never use it, so the warning would only be noise.
+    warnings.filterwarnings("ignore", message="SOCKS support in urllib3")
+    import trafilatura
 
 MAX_REDIRECTS = 5
 MAX_BYTES = 2_000_000  # larger pages are cut: the interesting part is near the top

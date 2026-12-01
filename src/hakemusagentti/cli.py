@@ -11,7 +11,7 @@ from typing import Annotated
 import anthropic
 import typer
 import yaml
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -273,6 +273,20 @@ def purge_contacts(
     typer.echo("Deleted.")
 
 
+def describe_api_key(key: SecretStr | None) -> str:
+    """Tell whether the key looks right, without showing the key itself."""
+    if key is None:
+        return "NOT SET"
+    value = key.get_secret_value()
+    problems = []
+    if not value.startswith("sk-ant-"):
+        problems.append('should start with "sk-ant-" (the hyphens are part of the key)')
+    if any(char.isspace() or char in "\"'" for char in value):
+        problems.append("contains spaces or quote marks")
+    verdict = "CHECK: " + "; ".join(problems) if problems else "looks right"
+    return f"set, {len(value)} characters, {verdict}"
+
+
 @app.command()
 def show_config() -> None:
     """Show the loaded settings and which secrets are set (never their values)."""
@@ -284,5 +298,5 @@ def show_config() -> None:
         yaml.safe_dump(settings.model_dump(mode="json"), allow_unicode=True, sort_keys=False)
     )
     typer.echo("# Secrets (.env or environment variables)")
-    typer.echo(f"ANTHROPIC_API_KEY: {'set' if secrets.anthropic_api_key else 'NOT SET'}")
+    typer.echo(f"ANTHROPIC_API_KEY: {describe_api_key(secrets.anthropic_api_key)}")
     typer.echo(f"DATABASE_URL: {db.display_url(secrets.database_url)}")

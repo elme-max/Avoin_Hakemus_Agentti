@@ -111,6 +111,23 @@ def test_show_config_never_prints_secret_values():
     assert "test-key-not-real" not in result.output
 
 
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        (None, "NOT SET"),
+        ("sk-ant-api03-AbC-1_2x-QQ", "set, 24 characters, looks right"),
+        ("ant-api03-AbC-1_2x-QQ", 'should start with "sk-ant-"'),
+        ("sk-ant-api03-AbC 1_2x-QQ", "contains spaces"),
+    ],
+)
+def test_api_key_format_is_described_without_showing_it(key, expected):
+    from pydantic import SecretStr
+
+    description = cli.describe_api_key(SecretStr(key) if key else None)
+    assert expected in description
+    assert "AbC" not in description  # the key itself is never shown
+
+
 def test_show_config_masks_database_password(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:supersecret@localhost/db")
     result = runner.invoke(app, ["show-config"])

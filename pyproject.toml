@@ -31,8 +31,6 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# A warning from a library used by trafilatura, not about our code
-filterwarnings = ["ignore::urllib3.exceptions.DependencyWarning"]
 
 [tool.ruff]
 line-length = 100
